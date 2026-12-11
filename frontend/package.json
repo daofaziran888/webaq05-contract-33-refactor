@@ -8,7 +8,10 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "vue-tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "release": "node scripts/release-set.mjs",
+    "release:e2e": "node scripts/release-e2e.mjs",
+    "release:duty": "node scripts/release-set.mjs serve"
   },
   "dependencies": {
     "vue": "^3.4.21",

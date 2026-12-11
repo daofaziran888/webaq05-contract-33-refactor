@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>发布值班台 · 公开验收与内部排障</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --panel: #ffffff; --ink: #1f2733; --muted: #667085;
+    --line: #e3e8ef; --brand: #1d4ed8; --brand-soft: #e8eefc;
+    --ok: #15803d; --ok-soft: #e7f6ec; --bad: #b42318; --bad-soft: #fdeceb;
+    --warn: #b54708; --warn-soft: #fef3e2; --amber-line: #f0c36d;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 14px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  header.top { background: linear-gradient(120deg, #16233f, #1d4ed8); color: #fff; padding: 18px 28px; }
+  header.top h1 { margin: 0 0 4px; font-size: 20px; letter-spacing: .5px; }
+  header.top p { margin: 0; color: #cdd9f5; font-size: 13px; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 24px 60px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-bottom: 18px; }
+  .toolbar label { color: var(--muted); font-size: 13px; }
+  input[type=text], input[type=url] { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: 13px; min-width: 260px; font-family: var(--mono); }
+  button { border: 1px solid var(--brand); background: var(--brand); color: #fff; border-radius: 8px;
+    padding: 7px 14px; font-size: 13px; cursor: pointer; }
+  button.ghost { background: #fff; color: var(--brand); }
+  button.small { padding: 3px 10px; font-size: 12px; border-radius: 6px; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .stat .n { font-size: 26px; font-weight: 700; }
+  .stat .l { color: var(--muted); font-size: 12px; }
+  section.block { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; margin-bottom: 22px; }
+  section.block > h2 { margin: 0 0 4px; font-size: 17px; }
+  section.block > .hint { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; background: #fcfdff; }
+  .card.rejected { border-color: #f3b4ae; background: #fff8f7; }
+  .card.accepted { border-color: #aedcc0; background: #f7fdf9; }
+  .card h3 { margin: 0 0 8px; font-size: 15px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+  .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  .badge.bad { background: var(--bad-soft); color: var(--bad); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.info { background: var(--brand-soft); color: var(--brand); }
+  .badge.gray { background: #eef1f5; color: #475467; }
+  .kv { display: grid; grid-template-columns: 118px 1fr; gap: 3px 12px; font-size: 13px; margin: 6px 0; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; word-break: break-all; }
+  code, .mono { font-family: var(--mono); font-size: 12.5px; background: #f1f4f9; padding: 1px 5px; border-radius: 5px; }
+  .issue { border-left: 3px solid var(--bad); background: var(--bad-soft); border-radius: 0 8px 8px 0;
+    padding: 7px 12px; margin: 6px 0; font-size: 13px; }
+  .issue code { background: rgba(180,35,24,.08); }
+  .timeline { list-style: none; margin: 10px 0 0; padding: 0; border-left: 2px solid var(--line); }
+  .timeline li { position: relative; padding: 2px 0 10px 16px; font-size: 12.5px; color: var(--muted); }
+  .timeline li::before { content: ""; position: absolute; left: -6px; top: 8px; width: 9px; height: 9px; border-radius: 50%; background: #98a2b3; }
+  .timeline li .act { color: var(--ink); font-weight: 600; }
+  .provenance { border-radius: 10px; padding: 10px 14px; margin: 8px 0; font-weight: 600; font-size: 13.5px; }
+  .provenance.approved-original { background: var(--ok-soft); color: var(--ok); border: 1px solid #aedcc0; }
+  .provenance.candidate-archive, .provenance.other-archive, .provenance.credential-mismatch { background: var(--bad-soft); color: var(--bad); border: 1px solid #f3b4ae; }
+  .provenance.unresolved, .provenance.confirmed-not-resolved { background: var(--warn-soft); color: var(--warn); border: 1px solid var(--amber-line); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  .group { border: 1px dashed #c6d0e0; border-radius: 12px; padding: 10px 14px; margin-bottom: 12px; background: #fbfcfe; }
+  .group h4 { margin: 4px 0 8px; font-size: 13.5px; }
+  .snippet { background: #101828; color: #d6e2ff; border-radius: 8px; padding: 10px 12px; font-family: var(--mono);
+    font-size: 12.5px; white-space: pre-wrap; overflow-x: auto; margin: 8px 0; }
+  .snippet .hl { background: #3b5bdb; color: #fff; border-radius: 3px; padding: 0 3px; }
+  .bulletin-box { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fff; min-height: 44px; }
+  .bulletin-box img { max-width: 100%; }
+  .row-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .muted { color: var(--muted); }
+  .err { color: var(--bad); }
+  .ok-text { color: var(--ok); }
+  .pill-row { display: flex; gap: 6px; flex-wrap: wrap; }
+  .toast { position: fixed; right: 22px; bottom: 22px; background: #101828; color: #fff; padding: 10px 16px;
+    border-radius: 10px; font-size: 13px; opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; max-width: 420px; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.error { background: var(--bad); }
+  .empty { color: var(--muted); font-size: 13px; padding: 14px 0; text-align: center; }
+  a.link { color: var(--brand); }
+  details.source { margin-top: 8px; }
+  details.source summary { cursor: pointer; color: var(--brand); font-size: 13px; }
+  .sep-note { background: var(--brand-soft); border: 1px solid #c4d4f7; border-radius: 10px; padding: 10px 14px; font-size: 12.5px; color: #274690; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>发布值班台 · 公开验收 / 内部排障</h1>
+  <p>两个办理入口共用同一份发布资料检查；公开验收按公开产物资格裁定，内部排障凭实际故障对应的私有映射与档案凭据定位。内部调试资料不会出现在公开站点。</p>
+</header>
+
+<div class="wrap">
+  <div class="toolbar">
+    <strong>真实公开站点：</strong>
+    <input id="siteUrl" type="url" placeholder="http://127.0.0.1:8000" />
+    <button id="fetchBulletinBtn" class="ghost" type="button">从公开站点取简报正文</button>
+    <a id="openSiteLink" class="link" href="#" target="_blank" rel="noopener" style="display:none">在真实公开站点打开 desk.html ↗</a>
+    <span style="flex:1"></span>
+    <button id="refreshBtn" type="button">刷新值班台</button>
+  </div>
+
+  <div id="bulletinPanel" style="display:none" class="block">
+    <h2>公开站点简报正文（取自真实站点 desk.html）</h2>
+    <p class="hint" id="bulletinMeta"></p>
+    <div class="bulletin-box" id="bulletinBody"></div>
+  </div>
+
+  <div class="grid" id="stats"></div>
+
+  <div class="sep-note">
+    资格隔离：重新核验候选只运行发布资料检查，<b>不会</b>把内部故障办结当作公开准入资格；
+    旧简报故障始终绑定实际旧部署回执与获准原档，<b>不会</b>落到候选发布的资料上。
+  </div>
+
+  <section class="block" data-testid="acceptance-section">
+    <h2>本次发布 · 公开验收记录</h2>
+    <p class="hint">验收记录可重新打开、重新核验；裁定仅来自共用检查对完整公开产物的核验结果。</p>
+    <div id="acceptanceList"><div class="empty">加载中…</div></div>
+  </section>
+
+  <section class="block" data-testid="incident-section">
+    <h2>简报故障 · 定位与档案来源</h2>
+    <p class="hint">从简报故障的公开脚本行列打开私有源码位置；此处标明每一次定位实际采用的是获准原档还是候选资料。</p>
+    <div id="incidentList"><div class="empty">加载中…</div></div>
+  </section>
+
+  <section class="block" data-testid="archive-section">
+    <h2>交接档案核对（含同一旧部署的多份私有档案）</h2>
+    <p class="hint">按公开产物完整摘要分组：内容完全一致的多份交接目录属于同一实际部署；每组显示完整性、公开资格与简报地图齐全性。</p>
+    <div id="archiveGroups"></div>
+    <h3 style="margin:16px 0 8px;font-size:14px">发布回执</h3>
+    <div id="deploymentTable"></div>
+  </section>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const escapeHtml = (value) => String(value == null ? '' : value)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+  let board = null;
+  let config = { root: '', siteUrl: '' };
+
+  function toast(message, isError) {
+    const el = $('#toast');
+    el.textContent = message;
+    el.className = 'toast show' + (isError ? ' error' : '');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => { el.className = 'toast'; }, 3600);
+  }
+
+  async function api(path, options) {
+    const res = await fetch(path, options);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || ('请求失败 HTTP ' + res.status));
+    return data;
+  }
+
+  // 与公开站点 bulletin.js 相同的白名单消毒，用于安全展示取回的简报正文。
+  const ALLOWED = new Set(['P', 'EM', 'STRONG', 'BR']);
+  function sanitizeBulletin(text) {
+    const template = document.createElement('template');
+    template.innerHTML = text || '';
+    const out = document.createElement('div');
+    function copy(node) {
+      if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.data);
+      const result = ALLOWED.has(node.nodeName) ? document.createElement(node.nodeName.toLowerCase()) : document.createDocumentFragment();
+      for (const child of node.childNodes) result.append(copy(child));
+      return result;
+    }
+    for (const child of template.content.childNodes) out.append(copy(child));
+    return out;
+  }
+
+  function badge(text, kind) {
+    return `<span class="badge ${kind || 'gray'}">${escapeHtml(text)}</span>`;
+  }
+
+  function renderStats() {
+    const s = board.summary;
+    const items = [
+      ['验收记录', s.acceptances, `通过 ${s.accepted} / 拒绝 ${s.rejected}`],
+      ['简报故障', s.incidents, `已办结 ${s.resolved}`],
+      ['待核/待确认', s.reportedPending + s.confirmedPending, `待上报核 ${s.reportedPending} · 已确认 ${s.confirmedPending}`],
+      ['发布回执', s.deployments, '实际部署渠道'],
+      ['内容档案组', board.archiveGroups.length, '按公开产物摘要分组'],
+    ];
+    $('#stats').innerHTML = items.map(([label, n, sub]) =>
+      `<div class="stat"><div class="n">${n}</div><div class="l">${escapeHtml(label)} · ${escapeHtml(sub)}</div></div>`).join('');
+  }
+
+  function renderAcceptances() {
+    const list = board.acceptances || [];
+    if (!list.length) { $('#acceptanceList').innerHTML = '<div class="empty">尚无验收记录（使用 accept 命令打开本次发布验收）。</div>'; return; }
+    $('#acceptanceList').innerHTML = list.map((a) => {
+      const rejected = a.verdict === 'rejected';
+      const cls = rejected ? 'rejected' : 'accepted';
+      const badgeHtml = rejected ? badge('公开验收拒绝', 'bad') : badge('公开验收通过', 'ok');
+      const issues = (a.issues || []).map((i) =>
+        `<div class="issue"><strong>[${escapeHtml(i.code)}]</strong> <code>${escapeHtml(i.path)}</code><br>${escapeHtml(i.message)}</div>`).join('');
+      const integrity = (a.integrityErrors || []).map((m) => `<div class="issue">${escapeHtml(m)}</div>`).join('');
+      const history = (a.history || []).map((h) => {
+        const v = h.verdict ? badge(h.verdict === 'accepted' ? '通过' : '拒绝', h.verdict === 'accepted' ? 'ok' : 'bad') : '';
+        const histIssues = [
+          ...(h.issues || []).map((i) => typeof i === 'string' ? i : i.message),
+          ...(h.integrityErrors || []),
+        ].filter(Boolean);
+        const issueHtml = histIssues.length
+          ? `<div class="issue" style="margin:4px 0 0">${histIssues.slice(0, 3).map((m) => escapeHtml(m)).join('<br>')}${histIssues.length > 3 ? `<br>…共 ${histIssues.length} 项` : ''}</div>`
+          : '';
+        return `<li><span class="act">${escapeHtml({ open: '打开验收', reopen: '重新打开', recheck: '重新核验' }[h.action] || h.action)}</span>
+          ${v} <span>${escapeHtml(h.at)}</span>${h.release ? ` · <code>${escapeHtml(h.release)}</code>` : ''}${issueHtml}</li>`;
+      }).join('');
+      return `<div class="card ${cls}" data-testid="acceptance-card" data-acceptance-id="${escapeHtml(a.id)}" data-verdict="${escapeHtml(a.verdict)}">
+        <h3>验收记录 <code>${escapeHtml(a.id)}</code> ${badgeHtml}
+          ${a.status === 'reopened' ? badge('已重新打开', 'warn') : ''}
+          <span class="muted" style="font-weight:400;font-size:12px">发布版本 ${escapeHtml(a.version)} · 档案 ${escapeHtml(a.releaseName)}</span>
+        </h3>
+        <dl class="kv">
+          <dt>交接目录</dt><dd><code>${escapeHtml(a.release)}</code></dd>
+          <dt>公开/私有</dt><dd>${a.publicFiles} 个公开文件 · ${a.privateMaps} 份私有映射 · 简报地图${a.bulletinMapComplete ? '齐全' : '未确认齐全'}</dd>
+          <dt>最近核验</dt><dd>${escapeHtml(a.checkedAt || a.updatedAt || '')}</dd>
+        </dl>
+        ${issues}${integrity}
+        <div class="row-actions">
+          <button class="small ghost" type="button" data-act="reopen-acc" data-id="${escapeHtml(a.id)}">重新打开记录</button>
+          <button class="small" type="button" data-act="recheck-acc" data-id="${escapeHtml(a.id)}" data-release="${escapeHtml(a.release)}">按当前目录重新核验</button>
+        </div>
+        <ul class="timeline">${history}</ul>
+      </div>`;
+    }).join('');
+  }
+
+  function provenanceBadge(p) {
+    const map = {
+      'approved-original': ['采用获准原档', 'ok'],
+      'candidate-archive': ['误用候选资料', 'bad'],
+      'other-archive': ['档案内容不一致', 'bad'],
+      'credential-mismatch': ['凭据不符', 'bad'],
+      'confirmed-not-resolved': ['已确认档案 · 待办结', 'warn'],
+      'unresolved': ['尚未定位办结', 'warn'],
+    };
+    const [text, kind] = map[p.status] || ['未知', 'gray'];
+    return `<div class="provenance ${p.status}" data-testid="provenance" data-status="${p.status}">${badge(text, kind)}　${escapeHtml(p.label)}</div>`;
+  }
+
+  function renderIncidents() {
+    const list = board.incidents || [];
+    if (!list.length) { $('#incidentList').innerHTML = '<div class="empty">尚无简报故障单（使用 report 登记实际部署回执与故障行列）。</div>'; return; }
+    $('#incidentList').innerHTML = list.map((inc) => {
+      const res = inc.resolution;
+      const appr = inc.approvedDeployment;
+      const used = inc.usedArchive;
+      const stageBadge = {
+        'reported-pending': badge('待核', 'warn'),
+        'confirmed-pending': badge('档案已重新确认 · 待办结', 'info'),
+        'resolved': badge('已定位办结', 'ok'),
+      }[inc.stage] || badge(inc.stage, 'gray');
+      const loc = res ? `<dl class="kv">
+          <dt>源码坐标</dt><dd><code>${escapeHtml(res.original.fileName)}:${res.original.lineNumber}:${res.original.columnNumber}</code></dd>
+          <dt>生成位置</dt><dd><code>${escapeHtml(res.artifact)}:${res.line}:${res.column}</code></dd>
+          <dt>定位档案</dt><dd><code>${escapeHtml(res.releaseName || '')}</code>（回执 <code>${escapeHtml(res.deploymentId)}</code> / 渠道 ${escapeHtml(res.channel)} / 版本 ${escapeHtml(res.version)}）${res.confirmedArchive ? ' · 经接班人重新确认' : ''}</dd>
+        </dl>
+        <details class="source"><summary>打开源码位置（读取私有调试资料）</summary><div id="src-${escapeHtml(inc.id)}" class="muted">点击加载…</div></details>` : '';
+      const confirmInfo = inc.confirmation ? `<div class="issue" style="border-left-color:var(--brand);background:var(--brand-soft);color:#274690">
+          接班人已于 ${escapeHtml(inc.confirmation.confirmedAt)} 重新确认档案：<code>${escapeHtml(inc.confirmation.releaseName)}</code>（回执 ${escapeHtml(inc.confirmation.deploymentId)}，与原回执 ${escapeHtml(inc.confirmation.originalDeploymentId)} 的公开产物清单完全一致）。</div>` : '';
+      return `<div class="card" data-testid="incident-card" data-incident-id="${escapeHtml(inc.id)}" data-provenance="${escapeHtml(inc.provenance.status)}">
+        <h3>故障单 <code>${escapeHtml(inc.id)}</code> ${stageBadge} ${provenanceBadge(inc.provenance)}</h3>
+        <dl class="kv">
+          <dt>简报故障位置</dt><dd><code>${escapeHtml(inc.artifact)}:${inc.line}:${inc.column}</code>
+            <span class="muted">（摘要 ${escapeHtml(String(inc.digest).slice(0, 12))}…）</span></dd>
+          <dt>实际部署回执</dt><dd>${appr ? `<code>${escapeHtml(appr.id)}</code> · 渠道 ${escapeHtml(appr.channel)} · 版本 ${escapeHtml(appr.version)} · 档案 <code>${escapeHtml(appr.releaseName)}</code>` : '<span class="err">回执缺失</span>'}</dd>
+          <dt>获准原档</dt><dd>${appr ? `<code>${escapeHtml(appr.release)}</code><br><span class="muted">完整性 ${appr.archive?.integrityOk ? '通过' : '异常'} · 公开资格 ${appr.archive?.publicEligible ? '合格' : '不合格'} · 简报地图 ${appr.archive?.bulletinMapComplete ? '齐全' : '未确认'}</span>` : '—'}</dd>
+          <dt>本次定位所用</dt><dd>${used ? `<code>${escapeHtml(used.release)}</code> <span class="muted">${used.viaConfirmation ? '（经重新确认选用）' : '（故障单绑定回执）'}</span><br><span class="muted">完整性 ${used.archive?.integrityOk ? '通过' : '异常'} · 公开资格 ${used.archive?.publicEligible ? '合格' : '不合格'} · 简报地图 ${used.archive?.bulletinMapComplete ? '齐全' : '未确认'}</span>` : '<span class="muted">尚未定位</span>'}</dd>
+        </dl>
+        ${confirmInfo}
+        ${loc}
+        <div class="row-actions">
+          ${!res ? `<button class="small ghost" type="button" data-act="confirm-inc" data-id="${escapeHtml(inc.id)}">接班人重新确认所用档案</button>
+          <button class="small" type="button" data-act="resolve-inc" data-id="${escapeHtml(inc.id)}">用已核原档办结定位</button>` : ''}
+          <button class="small ghost" type="button" data-act="show-source" data-id="${escapeHtml(inc.id)}"
+            data-release="${escapeHtml(res ? res.release : (used?.release || ''))}"
+            data-artifact="${escapeHtml(inc.artifact)}" data-line="${inc.line}" data-column="${inc.column}">从简报故障打开位置</button>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderArchives() {
+    const groups = board.archiveGroups || [];
+    $('#archiveGroups').innerHTML = groups.length ? groups.map((g, gi) => `
+      <div class="group" data-testid="archive-group" data-fingerprint="${escapeHtml(g.fingerprint)}">
+        <h4>同一内容档案组 #${gi + 1} · 版本 ${g.versions.map(escapeHtml).join(' / ')} · ${g.members.length} 份档案
+          ${g.members.length > 1 ? badge('同一实际旧部署的多份私有档案', 'info') : ''}</h4>
+        <table><thead><tr><th>档案目录</th><th>用途记录</th><th>完整性</th><th>公开资格</th><th>简报地图</th></tr></thead><tbody>
+        ${g.members.map((m) => `<tr>
+          <td><code>${escapeHtml(m.dir)}</code><br><span class="muted">${escapeHtml(m.name)} · v${escapeHtml(m.version || '?')}</span></td>
+          <td>${(m.roles || []).map((r) => `<div>${escapeHtml(r)}</div>`).join('')}</td>
+          <td>${m.integrityOk ? badge('已核实', 'ok') : badge('异常', 'bad')}</td>
+          <td>${m.publicEligible ? badge('无调试混入', 'ok') : badge(`拒绝（${m.publicIssueCount} 项）`, 'bad')}</td>
+          <td>${m.bulletinMapComplete ? badge('齐全', 'ok') : badge('不齐全/无地图', 'warn')}</td>
+        </tr>`).join('')}
+        </tbody></table>
+      </div>`).join('') : '<div class="empty">暂无已登记档案。</div>';
+
+    const deps = board.deployments || [];
+    $('#deploymentTable').innerHTML = deps.length ? `<table><thead><tr><th>回执</th><th>渠道</th><th>版本</th><th>交接目录</th><th>资料检查快照</th><th>登记时间</th></tr></thead><tbody>
+      ${deps.map((d) => `<tr>
+        <td><code>${escapeHtml(d.id)}</code></td><td>${escapeHtml(d.channel)}</td><td>${escapeHtml(d.version)}</td>
+        <td><code>${escapeHtml(d.release)}</code></td>
+        <td>${d.materialCheck ? (d.materialCheck.publicEligible ? badge('公开资料合格', 'ok') : badge(`公开不合格 ${d.materialCheck.publicIssueCount}`, 'bad')) : '<span class="muted">旧记录</span>'}
+          ${d.materialCheck?.bulletinMapComplete ? badge('简报地图齐', 'ok') : ''}</td>
+        <td class="muted">${escapeHtml(d.recordedAt)}</td>
+      </tr>`).join('')}
+      </tbody></table>` : '<div class="empty">暂无发布回执。</div>';
+  }
+
+  function renderAll() {
+    renderStats(); renderAcceptances(); renderIncidents(); renderArchives();
+  }
+
+  async function loadBoard() {
+    board = await api('/api/board');
+    config.root = board.meta.root;
+    if (!$('#siteUrl').value) $('#siteUrl').value = board.meta.siteUrl || config.siteUrl || '';
+    renderAll();
+  }
+
+  async function loadConfig() {
+    try {
+      config = await api('/api/config');
+      if (config.siteUrl) $('#siteUrl').value = config.siteUrl;
+    } catch { /* 独立打开时忽略 */ }
+  }
+
+  async function loadBulletin() {
+    const base = $('#siteUrl').value.trim();
+    if (!base) { toast('请先填写真实公开站点地址', true); return; }
+    const btn = $('#fetchBulletinBtn');
+    btn.disabled = true; btn.textContent = '抓取中…';
+    try {
+      const data = await api('/api/site/bulletin?base=' + encodeURIComponent(base));
+      $('#bulletinPanel').style.display = '';
+      $('#bulletinMeta').innerHTML = `来源 <code>${escapeHtml(data.deskUrl)}</code> · 简报脚本 <code>${escapeHtml(data.scriptUrl || '未定位')}</code> · 取回时间 ${escapeHtml(data.fetchedAt)}`;
+      const body = $('#bulletinBody');
+      body.replaceChildren(sanitizeBulletin(data.defaultHtml || '<p>（未能从脚本中解析默认正文）</p>'));
+      const link = $('#openSiteLink');
+      link.href = data.deskUrl; link.style.display = '';
+      toast('已从真实公开站点取回简报正文');
+    } catch (error) {
+      toast('取正文失败：' + error.message, true);
+    } finally {
+      btn.disabled = false; btn.textContent = '从公开站点取简报正文';
+    }
+  }
+
+  async function showSource(btn) {
+    const id = btn.dataset.id;
+    const box = document.getElementById('src-' + id);
+    if (!box) return;
+    box.textContent = '加载中…';
+    try {
+      const q = new URLSearchParams({ release: btn.dataset.release, artifact: btn.dataset.artifact, line: btn.dataset.line, column: btn.dataset.column });
+      const data = await api('/api/source?' + q.toString());
+      const lineNo = data.original.lineNumber;
+      const lines = (data.sourceAround || []);
+      // sourceAround 是目标行上下各两行（共 5 行，目标在第 3 行）
+      const targetIndex = 2;
+      const highlighted = lines.map((line, i) => {
+        const safe = escapeHtml(line);
+        return i === targetIndex ? `<span class="hl">${safe || ' '}</span>` : safe;
+      }).join('\n');
+      box.innerHTML = `<div class="muted">${escapeHtml(data.original.fileName)} 第 ${lineNo} 行（列 ${data.original.columnNumber}）</div>
+        <div class="snippet">${highlighted}</div>`;
+      const details = box.closest('details.source');
+      if (details) details.open = true;
+    } catch (error) {
+      box.innerHTML = `<span class="err">${escapeHtml(error.message)}</span>`;
+    }
+  }
+
+  document.addEventListener('click', async (event) => {
+    const btn = event.target.closest('button[data-act]');
+    if (!btn) return;
+    const act = btn.dataset.act;
+    try {
+      if (act === 'reopen-acc') {
+        await api('/api/accept', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: btn.dataset.id, action: 'reopen' }) });
+        toast('验收记录已重新打开');
+        await loadBoard();
+      } else if (act === 'recheck-acc') {
+        const rec = await api('/api/accept', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: btn.dataset.id, release: btn.dataset.release, action: 'recheck' }) });
+        toast(rec.verdict === 'accepted' ? '重新核验通过' : '重新核验仍拒绝：' + (rec.issues?.[0]?.message || ''), rec.verdict !== 'accepted');
+        await loadBoard();
+      } else if (act === 'confirm-inc') {
+        await api('/api/confirm', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ incidentId: btn.dataset.id }) });
+        toast('接班人已重新确认所用档案');
+        await loadBoard();
+      } else if (act === 'resolve-inc') {
+        const rec = await api('/api/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ incidentId: btn.dataset.id }) });
+        toast('定位已办结：' + rec.original.fileName + ':' + rec.original.lineNumber);
+        await loadBoard();
+      } else if (act === 'show-source') {
+        await showSource(btn);
+      }
+    } catch (error) {
+      toast(error.message, true);
+    }
+  });
+
+  $('#refreshBtn').addEventListener('click', () => loadBoard().catch((e) => toast(e.message, true)));
+  $('#fetchBulletinBtn').addEventListener('click', loadBulletin);
+
+  loadConfig().then(loadBoard).catch((error) => {
+    $('#acceptanceList').innerHTML = `<div class="empty err">无法加载值班看板：${escapeHtml(error.message)}<br>请通过 release-set.mjs serve 启动值班台。</div>`;
+  });
+})();
+</script>
+</body>
+</html>
